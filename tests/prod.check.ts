@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 
 // 本番だけで確かめること(npm run test:prod)。マップは作らない。
-const CLIENT_ID = "5260208994-rbq4bvb546l1sk6rmlacv7t2bsj9eiuo.apps.googleusercontent.com";
+// 別の場所(会社など)を確かめる時は MM_BASE・MM_CLIENT_ID・MM_PRIVACY_URL で差し替える
+const CLIENT_ID = process.env.MM_CLIENT_ID || "5260208994-rbq4bvb546l1sk6rmlacv7t2bsj9eiuo.apps.googleusercontent.com";
+const PRIVACY_URL = process.env.MM_PRIVACY_URL || "https://mindmap.jikanwari.workers.dev/privacy";
 
 test("ログイン画面は Google のボタンだけで、横にはみ出さず、エラーも出ない", async ({ page }) => {
   const errors: string[] = [];
@@ -32,7 +34,7 @@ test("Google へ本番のクライアント ID と戻り口で送り、Google �
   await page.waitForURL(/accounts\.google\.com/);
   await expect(page.getByRole("textbox", { name: /メールアドレス|Email/ })).toBeVisible();
   // 同意画面のプライバシーの案内が、このアプリのページを指している
-  await expect(page.locator('a[href="https://mindmap.jikanwari.workers.dev/privacy"]')).toHaveCount(1);
+  await expect(page.locator(`a[href="${PRIVACY_URL}"]`)).toHaveCount(1);
   const text = await page.locator("body").innerText();
   expect(text).not.toMatch(/redirect_uri_mismatch|invalid_client|invalid_request|Error 400|エラー 400|アクセスをブロック/);
 });

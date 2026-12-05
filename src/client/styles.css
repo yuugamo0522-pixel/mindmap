@@ -1120,3 +1120,35 @@ button.switch.on::after {
     animation: none !important;
   }
 }
+
+/* 取り込み中(ホームの上のほうに出る小さな札) */
+.importing {
+  position: fixed;
+  z-index: 25;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #1d2433;
+}
+.importing .bar {
+  position: relative;
+  width: 84px;
+  height: 6px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.1);
+}
+.importing .bar i {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #6c8cff, #9d7bff);
+  transform-origin: left center;
+}

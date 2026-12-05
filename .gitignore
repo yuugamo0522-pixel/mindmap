@@ -8,3 +8,4 @@ playwright-report/
 .DS_Store
 .claude/
 *.tsbuildinfo
+wrangler.company.jsonc

@@ -1,0 +1,1 @@
+<map version="1.0.1"><node TEXT="アイデア"><node TEXT="&#x5546;&#x54c1;" FOLDED="true"><node TEXT="A"/></node><node TEXT="集客"/></node></map>

@@ -21,6 +21,7 @@ https://mindmap.jikanwari.workers.dev
 - 共有 → 「一緒に書く」をオンにして、書けるリンクを送る。開いた人は Google でログインすると同じマップを同時に書ける。いま開いている人の顔が右上に、その人が選んでいる箱に色の輪が出る。オフにすると、入った人は外れる
 - 共有 → 「見るだけ」をオンにすると、ログインなしで見るだけのリンクになる
 - 書けるリンクで入ったマップは、一覧に持ち主の顔が付く。… → 抜ける で一覧から外れる
+- 右上の自分の顔 → 取り込む → ほかのアプリの書き出しファイルをまとめて選ぶ(1ファイル=1マップ)。MindMeister(.mind)・XMind(.xmind)・FreeMind(.mm)・OPML・Markdown・字下げの文に対応。zip のまま選んでもよい。文字とたたみ方を持ってくる(画像・メモ・リンクは持ってこない)
 - パソコンのキーボード: Tab=右に足す、Enter=下に足す、矢印=移動、Delete=消す、⌘Z=元に戻す
 
 ## 使っている技術と、選んだ理由
@@ -41,6 +42,7 @@ https://mindmap.jikanwari.workers.dev
 | 動き | Motion(旧 Framer Motion) | 画面の出入り・ボタンの押し心地・知らせを、ばねで同じ手ざわりにそろえる。端末の「視差効果を減らす」設定にも合わせる |
 | 見た目 | 手書きの CSS(リキッドグラス) | すりガラス(`backdrop-filter`)・光の縁・ゆっくり動く背景の色を重ねて、白いガラスを作る。Chrome 系では SVG の歪みで縁の光の屈折も足す。部品の道具を足さないので軽い |
 | アイコン | lucide-react | 線の太さがそろった細いアイコンで、文字を出さなくても意味が伝わる。使う分だけ読み込まれる |
+| 取り込み | 自作(`src/client/importer.ts`) | 書き出しファイルを画面の中(ブラウザ)で読んでマップに直すので、サーバーにファイルを送らない。zip はブラウザに元からある展開の仕組み(DecompressionStream)で開くので、道具を足さない。形の分からない JSON も「文字の欄と子の欄」を探して広く読む |
 | 試し | Playwright | 本物のブラウザで、Android(Chrome)・iPhone(Safari の WebKit)・パソコンの3つを通しで操作して確かめる |
 
 ## 手元で動かす
@@ -80,6 +82,18 @@ Google Cloud で「ウェブ アプリケーション」の OAuth クライア�
 ```bash
 npx wrangler secret put ALLOWED_EMAILS
 ```
+
+## 別の Cloudflare アカウント(会社など)にも置く
+
+いつもの Cloudflare のログインと混ぜずに、同じアプリをもう1つ置ける(ログインの置き場を `~/.mindmap-company` に分ける)。
+
+```bash
+node scripts/company.mjs login                          # その Cloudflare にログイン(ブラウザが開く)
+node scripts/company.mjs setup <Google のクライアント ID>  # データベースと表を作り、wrangler.company.jsonc を書く
+node scripts/company.mjs deploy                         # 公開する
+```
+
+Google の OAuth クライアントには、新しい住所の「承認済みの JavaScript 生成元」と「…/api/auth/callback」を足しておく。`wrangler.company.jsonc` は公開リポジトリに入れない。
 
 ## 費用の目安
 

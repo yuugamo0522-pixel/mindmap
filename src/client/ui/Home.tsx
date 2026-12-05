@@ -1,7 +1,9 @@
 import { AnimatePresence, motion } from "motion/react";
-import { LogOut, Plus, Users } from "lucide-react";
+import { FileUp, LogOut, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, type User } from "../api";
+import { api, type MapSummary, type User } from "../api";
+import { IMPORT_ACCEPT, readImportFiles } from "../importer";
+import { previewOf } from "../../shared/doc";
 import { go } from "../router";
 import { listCache, mapCache, setListCache } from "../store";
 import { Avatar, IconButton, keepKeyboard, peerColor } from "./common";
@@ -13,6 +15,8 @@ export function Home({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [maps, setMaps] = useState(listCache);
   const [creating, setCreating] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [importing, setImporting] = useState<{ done: number; total: number } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -50,6 +54,49 @@ export function Home({ user, onLogout }: { user: User; onLogout: () => void }) {
     }
   };
 
+  /** 選んだファイルを読み、1つずつマップにする(3つずつ並べて送る) */
+  const importFiles = async (files: File[]) => {
+    if (!files.length || importing) return;
+    setImporting({ done: 0, total: files.length });
+    let maps: Awaited<ReturnType<typeof readImportFiles>>["maps"] = [];
+    let failed: string[] = [];
+    try {
+      const r = await readImportFiles(files);
+      maps = r.maps;
+      failed = r.failed;
+    } catch {
+      failed = files.map((f) => f.name);
+    }
+    setImporting({ done: 0, total: maps.length });
+    const made: MapSummary[] = [];
+    let next = 0;
+    let done = 0;
+    const worker = async () => {
+      while (next < maps.length) {
+        const m = maps[next++];
+        try {
+          const { map } = await api.create(m.doc);
+          made.push({ id: map.id, title: map.title, preview: previewOf(map.doc), updatedAt: map.updatedAt, members: 0 });
+        } catch {
+          failed.push(m.from);
+        }
+        done++;
+        if (alive.current) setImporting({ done, total: maps.length });
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    const list = [...made.reverse(), ...(listCache ?? [])];
+    setListCache(list);
+    if (alive.current) {
+      setMaps(list);
+      setImporting(null);
+    }
+    const cut = maps.some((m) => m.cut);
+    if (!made.length) toast({ tone: "warn", text: "読めませんでした", ms: 4000 });
+    else if (failed.length) toast({ tone: "warn", text: `${made.length}枚 取り込み・${failed.length}個は読めませんでした`, ms: 6000 });
+    else toast({ tone: "ok", text: `${made.length}枚 取り込みました${cut ? "(大きい物は途中まで)" : ""}`, ms: 4000 });
+  };
+
   return (
     <motion.main
       className="home"
@@ -83,6 +130,18 @@ export function Home({ user, onLogout }: { user: User; onLogout: () => void }) {
                   transition={{ type: "spring", stiffness: 520, damping: 32 }}
                   style={{ transformOrigin: "top right" }}
                 >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="row"
+                    onClick={() => {
+                      setMenu(false);
+                      fileRef.current?.click();
+                    }}
+                  >
+                    <FileUp size={18} aria-hidden />
+                    <span>取り込む</span>
+                  </button>
                   <button type="button" role="menuitem" className="row" onClick={onLogout}>
                     <LogOut size={18} aria-hidden />
                     <span>ログアウト</span>
@@ -93,6 +152,40 @@ export function Home({ user, onLogout }: { user: User; onLogout: () => void }) {
           </AnimatePresence>
         </div>
       </header>
+
+      <input
+        ref={fileRef}
+        type="file"
+        multiple
+        accept={IMPORT_ACCEPT}
+        hidden
+        data-testid="import-input"
+        onChange={(e) => {
+          const files = Array.from(e.currentTarget.files ?? []);
+          e.currentTarget.value = "";
+          void importFiles(files);
+        }}
+      />
+
+      <AnimatePresence>
+        {importing && (
+          <motion.div
+            className="importing glass"
+            role="status"
+            aria-label="取り込み中"
+            initial={{ opacity: 0, y: -12, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ pointerEvents: "none", opacity: 0, y: -8, scale: 0.95 }}
+            transition={{ type: "spring", stiffness: 420, damping: 30 }}
+          >
+            <FileUp size={18} aria-hidden />
+            <span className="num">{importing.total ? `${importing.done} / ${importing.total}` : "…"}</span>
+            <span className="bar" aria-hidden>
+              <motion.i animate={{ scaleX: importing.total ? importing.done / importing.total : 0.08 }} transition={{ type: "spring", stiffness: 200, damping: 30 }} />
+            </span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <section className="grid" aria-label="マップ">
         <AnimatePresence initial={true}>

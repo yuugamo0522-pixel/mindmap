@@ -9,12 +9,15 @@ const statePath = process.env.MM_STATE;
 // MM_TEST=1 の時だけ(テスト)、試し用ログインと AI の決まった答えを開ける。本番の設定には入らない
 const testMode = process.env.MM_TEST === "1";
 const realAi = process.env.MM_REAL_AI === "1";
+// MM_CONFIG を渡すと、別の設定(会社用 wrangler.company.jsonc など)で作る
+const configPath = process.env.MM_CONFIG;
 
 export default defineConfig({
   plugins: [
     react(),
     cloudflare({
       remoteBindings: !localOnly,
+      ...(configPath ? { configPath } : {}),
       ...(statePath ? { persistState: { path: statePath } } : {}),
       ...(testMode
         ? {
