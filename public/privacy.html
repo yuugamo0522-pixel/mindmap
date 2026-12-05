@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f6f7fb" />
+    <title>マインドマップ プライバシーについて</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <style>
+      :root{color-scheme:light}
+      body{margin:0;background:#f6f7fb;color:#1d2433;font:16px/1.8 "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic",system-ui,sans-serif}
+      main{max-width:640px;margin:0 auto;padding:40px 20px 64px}
+      h1{font-size:1.4rem;margin:0 0 4px}
+      .date{margin:0 0 28px;color:#6b7387;font-size:.9rem}
+      h2{font-size:1.05rem;margin:28px 0 6px}
+      p,li{margin:0 0 8px}
+      ul{padding-left:1.2em;margin:0}
+      a{color:#4f7dff}
+      .back{display:inline-block;margin-top:32px}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>マインドマップ プライバシーについて</h1>
+      <p class="date">2026年12月5日</p>
+
+      <p>マインドマップは、考えを枝分かれの図にして書くアプリです。ここでは、アプリが受け取る情報と、その使い方を書いています。</p>
+
+      <h2>受け取る情報</h2>
+      <ul>
+        <li>Google でログインした時の、メールアドレス・名前・プロフィール画像</li>
+        <li>あなたが書いたマップ(題名・箱の文字・色・並び)</li>
+      </ul>
+
+      <h2>使い方</h2>
+      <ul>
+        <li>ログインと、あなたのマップを画面に出すためだけに使います。</li>
+        <li>Google から受け取った情報を、ほかの人や会社に渡しません。広告や AI の学習にも使いません。</li>
+        <li>AI のボタンを押した時だけ、選んだ箱と、その上の箱・すでにある下の箱の文字を Cloudflare Workers AI に送り、案を作ります。</li>
+        <li>共有リンクを作ったマップは、そのリンクを知っている人が読めます(書き換えはできません)。リンクはいつでも止められます。</li>
+      </ul>
+
+      <h2>置き場所</h2>
+      <ul>
+        <li>情報は Cloudflare(D1)に置きます。</li>
+        <li>Google のパスワードや鍵は受け取らず、保存もしません。</li>
+      </ul>
+
+      <h2>やめる・消す</h2>
+      <ul>
+        <li>マップはホームのメニューから消せます。消したマップは30日後に完全に消えます。</li>
+        <li>Google アカウントの「サードパーティ製のアプリとサービス」から、つながりを外せます。</li>
+      </ul>
+
+      <a class="back" href="/">マインドマップへ戻る</a>
+    </main>
+  </body>
+</html>

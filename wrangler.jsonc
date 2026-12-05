@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mindmap",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mindmap",
+      "database_id": "2b024dcc-9e3b-40f5-b07f-6543dc8eafcc",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ai": { "binding": "AI", "remote": true },
+  "vars": {
+    // Google の OAuth クライアント ID(公開してよい値。合言葉=シークレットは使わない)
+    "GOOGLE_CLIENT_ID": "5260208994-rbq4bvb546l1sk6rmlacv7t2bsj9eiuo.apps.googleusercontent.com",
+    "AI_MODEL": "@cf/meta/llama-4-scout-17b-16e-instruct",
+    "AI_DAILY_LIMIT": "200"
+  },
+  "observability": { "enabled": true }
+}

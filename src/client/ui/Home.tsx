@@ -1,0 +1,141 @@
+import { AnimatePresence, motion } from "motion/react";
+import { LogOut, Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { api, type User } from "../api";
+import { go } from "../router";
+import { listCache, mapCache, setListCache } from "../store";
+import { IconButton, keepKeyboard } from "./common";
+import { Mark } from "./icons";
+import { MiniMap } from "./MiniMap";
+import { toast } from "./toast";
+
+export function Home({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const [maps, setMaps] = useState(listCache);
+  const [creating, setCreating] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    api
+      .list()
+      .then((r) => {
+        if (!alive.current) return;
+        setListCache(r.maps);
+        setMaps(r.maps);
+      })
+      .catch(() => {
+        if (alive.current && !maps) setMaps([]);
+        toast({ tone: "warn", text: "読み込めませんでした" });
+      });
+    return () => {
+      alive.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const create = async () => {
+    if (creating) return;
+    keepKeyboard();
+    setCreating(true);
+    try {
+      const { map } = await api.create();
+      mapCache.set(map.id, map);
+      setListCache([{ id: map.id, title: "", preview: { b: [], c: [], s: [] }, updatedAt: map.updatedAt }, ...(listCache ?? [])]);
+      go(`/m/${map.id}?new=1`);
+    } catch {
+      setCreating(false);
+      (document.activeElement as HTMLElement | null)?.blur();
+      toast({ tone: "warn", text: "作れませんでした" });
+    }
+  };
+
+  return (
+    <motion.main
+      className="home"
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ pointerEvents: "none", opacity: 0, scale: 0.97, transition: { duration: 0.18 } }}
+      transition={{ type: "spring", stiffness: 260, damping: 28 }}
+    >
+      <header className="topbar">
+        <div className="brand">
+          <Mark size={34} />
+        </div>
+        <div className="menu-anchor">
+          <IconButton label="アカウント" className="avatar glass" onClick={() => setMenu((v) => !v)} aria-expanded={menu}>
+            {user.picture ? (
+              <img src={user.picture} alt="" referrerPolicy="no-referrer" width={34} height={34} />
+            ) : (
+              <span className="initial">{(user.name || user.email || "?").slice(0, 1).toUpperCase()}</span>
+            )}
+          </IconButton>
+          <AnimatePresence>
+            {menu && (
+              <>
+                <motion.div className="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ pointerEvents: "none", opacity: 0 }} onClick={() => setMenu(false)} />
+                <motion.div
+                  className="pop glass"
+                  role="menu"
+                  initial={{ opacity: 0, scale: 0.85, y: -8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ pointerEvents: "none", opacity: 0, scale: 0.9, y: -6, transition: { duration: 0.14 } }}
+                  transition={{ type: "spring", stiffness: 520, damping: 32 }}
+                  style={{ transformOrigin: "top right" }}
+                >
+                  <button type="button" role="menuitem" className="row" onClick={onLogout}>
+                    <LogOut size={18} aria-hidden />
+                    <span>ログアウト</span>
+                  </button>
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>
+        </div>
+      </header>
+
+      <section className="grid" aria-label="マップ">
+        <AnimatePresence initial={true}>
+          {(maps ?? []).map((m, i) => (
+            <motion.button
+              layout
+              key={m.id}
+              type="button"
+              className="card glass"
+              aria-label={m.title || "無題"}
+              initial={{ opacity: 0, y: 18, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ pointerEvents: "none", opacity: 0, scale: 0.9 }}
+              transition={{ type: "spring", stiffness: 380, damping: 30, delay: Math.min(i, 12) * 0.035 }}
+              whileTap={{ scale: 0.96 }}
+              whileHover={{ y: -3 }}
+              onClick={() => go(`/m/${m.id}`)}
+            >
+              <div className="card-art">
+                <MiniMap p={m.preview} />
+              </div>
+              <span className={`ttl${m.title ? "" : " none"}`}>{m.title || "—"}</span>
+            </motion.button>
+          ))}
+        </AnimatePresence>
+      </section>
+
+      <motion.button
+        type="button"
+        className={`fab glass refract${maps && maps.length === 0 ? " pulse" : ""}`}
+        aria-label="新しいマップ"
+        onClick={create}
+        initial={{ scale: 0, rotate: -90 }}
+        animate={{ scale: 1, rotate: 0 }}
+        transition={{ type: "spring", stiffness: 300, damping: 18, delay: 0.1 }}
+        whileTap={{ scale: 0.88 }}
+        whileHover={{ scale: 1.06 }}
+        disabled={creating}
+      >
+        <motion.span animate={creating ? { rotate: 360 } : { rotate: 0 }} transition={creating ? { repeat: Infinity, duration: 0.9, ease: "linear" } : {}}>
+          <Plus size={30} strokeWidth={2.2} aria-hidden />
+        </motion.span>
+      </motion.button>
+    </motion.main>
+  );
+}
