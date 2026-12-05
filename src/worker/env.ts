@@ -1,5 +1,9 @@
+import type { MapRoom } from "./room";
+
 export interface Env {
   DB: D1Database;
+  /** マップ1枚ごとの部屋(みんなで同時に書く) */
+  ROOMS: DurableObjectNamespace<MapRoom>;
   AI: Ai;
   ASSETS: Fetcher;
   /** Google の OAuth クライアント ID(公開してよい値) */

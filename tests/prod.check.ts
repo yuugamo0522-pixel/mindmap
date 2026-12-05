@@ -51,6 +51,23 @@ test("試し用ログインは本番では閉じていて、ログイン前は�
   expect((await page.request.get("/api/me")).status()).toBe(401);
 });
 
+test("一緒に書く: ログイン前は部屋にも入れず、書けるリンクはログインの後にそのリンクへ戻る", async ({ page }) => {
+  const id = "abcdefgh12345678";
+  const token = "A".repeat(24);
+  expect((await page.request.get(`/api/maps/${id}/live`)).status()).toBe(401);
+  expect((await page.request.post(`/api/maps/${id}/ops`, { headers: { "X-MM": "1" }, data: { batches: [] } })).status()).toBe(401);
+  expect((await page.request.post(`/api/join/${token}`, { headers: { "X-MM": "1" } })).status()).toBe(401);
+  // 書けるリンクから来た人は、Google から戻った後にそのリンクへ戻る(戻り先は決まった形だけ)
+  const go = await page.request.get(`/api/auth/login?r=${encodeURIComponent(`/j/${token}`)}`, { maxRedirects: 0 });
+  expect(go.status()).toBe(302);
+  expect(go.headers()["set-cookie"]).toContain(`~j~${token}`);
+  const bad = await page.request.get(`/api/auth/login?r=${encodeURIComponent("https://evil.example/")}`, { maxRedirects: 0 });
+  expect(bad.headers()["set-cookie"]).not.toContain("evil");
+  // 書けるリンクの画面は、ログインのボタンだけ
+  await page.goto(`/j/${token}`);
+  await expect(page.getByRole("link", { name: "Googleでログイン" })).toHaveAttribute("href", `/api/auth/login?r=${encodeURIComponent(`/j/${token}`)}`);
+});
+
 test("守りの印・プライバシーのページ・アプリのアイコンが出ている", async ({ page }) => {
   const home = await page.request.get("/");
   const h = home.headers();
@@ -61,6 +78,7 @@ test("守りの印・プライバシーのページ・アプリのアイコン�
   const privacy = await page.request.get("/privacy");
   expect(privacy.status()).toBe(200);
   expect(await privacy.text()).toContain("プライバシーについて");
+  expect(await privacy.text()).toContain("一緒に書く");
 
   for (const p of ["/manifest.webmanifest", "/icon.svg", "/apple-touch-icon.png", "/icon-192.png", "/icon-512.png"]) {
     expect((await page.request.get(p)).status(), p).toBe(200);

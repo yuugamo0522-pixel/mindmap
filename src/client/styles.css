@@ -899,10 +899,223 @@ a.brand {
   }
 }
 
+/* ===== みんなで書く ===== */
+.tb-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.peers {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+}
+.peer-av {
+  display: inline-flex;
+  margin-left: -8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--pc), 0 6px 14px -6px rgba(30, 41, 90, 0.45);
+}
+.peer-more {
+  margin-left: 4px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink2);
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 12px -6px rgba(30, 41, 90, 0.4);
+}
+.av {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+.av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.mm-node.peer::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+  border: 2px solid var(--pc);
+  pointer-events: none;
+  animation: peer-pulse 1.8s ease-in-out infinite;
+}
+@keyframes peer-pulse {
+  50% {
+    inset: -9px;
+    opacity: 0.45;
+  }
+}
+.mm-peer {
+  position: absolute;
+  top: -11px;
+  right: -11px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 0 0 2px #fff, 0 4px 10px -4px rgba(30, 41, 90, 0.5);
+  pointer-events: none;
+  animation: peer-pop 0.45s var(--spring) both;
+}
+@keyframes peer-pop {
+  from {
+    transform: scale(0);
+  }
+}
+.scrim.dim {
+  background: rgba(15, 23, 42, 0.16);
+}
+.sheet {
+  position: fixed;
+  z-index: 31;
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 8px 14px 14px;
+  border-radius: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.78));
+  touch-action: none;
+}
+.grip {
+  align-self: center;
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.16);
+  margin: 2px 0 10px;
+}
+.people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 6px 10px;
+}
+.person {
+  position: relative;
+  display: inline-flex;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #fff, 0 6px 14px -8px rgba(30, 41, 90, 0.5);
+}
+.person .here {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 2.5px #fff;
+}
+.share-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 0 4px 0 10px;
+  border-radius: 16px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.share-row > span:nth-of-type(1) {
+  flex: 1;
+}
+.share-row + .share-row {
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+button.switch {
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  width: 46px;
+  height: 28px;
+  margin-right: 6px;
+}
+button.switch::after {
+  width: 24px;
+  height: 24px;
+}
+button.switch.on::after {
+  transform: translateX(18px);
+}
+.dot-on {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex: none;
+}
+.card {
+  position: relative;
+}
+.card-badge {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: inline-flex;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #fff, 0 6px 14px -6px rgba(30, 41, 90, 0.45);
+}
+.card-badge.people {
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px 3px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink2);
+  background: rgba(255, 255, 255, 0.9);
+}
+.join {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aurora i,
   .fab.pulse,
   .sync.saving,
+  .mm-node.peer::before,
+  .mm-peer,
   .mm-node.loading::after {
     animation: none !important;
   }

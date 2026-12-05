@@ -1,10 +1,10 @@
 import { AnimatePresence, motion } from "motion/react";
-import { LogOut, Plus } from "lucide-react";
+import { LogOut, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type User } from "../api";
 import { go } from "../router";
 import { listCache, mapCache, setListCache } from "../store";
-import { IconButton, keepKeyboard } from "./common";
+import { Avatar, IconButton, keepKeyboard, peerColor } from "./common";
 import { Mark } from "./icons";
 import { MiniMap } from "./MiniMap";
 import { toast } from "./toast";
@@ -41,7 +41,7 @@ export function Home({ user, onLogout }: { user: User; onLogout: () => void }) {
     try {
       const { map } = await api.create();
       mapCache.set(map.id, map);
-      setListCache([{ id: map.id, title: "", preview: { b: [], c: [], s: [] }, updatedAt: map.updatedAt }, ...(listCache ?? [])]);
+      setListCache([{ id: map.id, title: "", preview: { b: [], c: [], s: [] }, updatedAt: map.updatedAt, members: 0 }, ...(listCache ?? [])]);
       go(`/m/${map.id}?new=1`);
     } catch {
       setCreating(false);
@@ -101,7 +101,7 @@ export function Home({ user, onLogout }: { user: User; onLogout: () => void }) {
               layout
               key={m.id}
               type="button"
-              className="card glass"
+              className={`card glass${m.owner ? " shared" : ""}`}
               aria-label={m.title || "無題"}
               initial={{ opacity: 0, y: 18, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -115,6 +115,16 @@ export function Home({ user, onLogout }: { user: User; onLogout: () => void }) {
                 <MiniMap p={m.preview} />
               </div>
               <span className={`ttl${m.title ? "" : " none"}`}>{m.title || "—"}</span>
+              {m.owner ? (
+                <span className="card-badge" aria-hidden>
+                  <Avatar name={m.owner.name} pic={m.owner.picture} size={24} color={peerColor(m.owner.id)} />
+                </span>
+              ) : m.members ? (
+                <span className="card-badge people" aria-hidden>
+                  <Users size={13} strokeWidth={2.4} />
+                  {m.members}
+                </span>
+              ) : null}
             </motion.button>
           ))}
         </AnimatePresence>

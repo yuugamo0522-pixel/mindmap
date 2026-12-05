@@ -6,6 +6,7 @@ import { mapCache, setListCache } from "./store";
 import { Aurora, GlassDefs, KeyboardKeeper } from "./ui/common";
 import { Editor } from "./ui/Editor";
 import { Home } from "./ui/Home";
+import { Join } from "./ui/Join";
 import { Mark } from "./ui/icons";
 import { Login } from "./ui/Login";
 import { Shared } from "./ui/Shared";
@@ -63,10 +64,15 @@ export function App() {
     );
     key = "splash";
   } else if (!user) {
-    screen = <Login shake={shake} />;
+    // ログインした後に、開こうとしていたマップ・書けるリンクへ戻る
+    const back = route.name === "join" ? `/j/${route.token}` : route.name === "map" ? `/m/${route.id}` : undefined;
+    screen = <Login shake={shake} back={back} />;
     key = "login";
+  } else if (route.name === "join") {
+    screen = <Join token={route.token} />;
+    key = `j-${route.token}`;
   } else if (route.name === "map") {
-    screen = <Editor id={route.id} fresh={route.fresh} />;
+    screen = <Editor id={route.id} fresh={route.fresh} user={user} />;
     key = `m-${route.id}`;
   } else {
     screen = <Home user={user} onLogout={logout} />;

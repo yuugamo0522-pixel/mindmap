@@ -60,3 +60,26 @@ export function keepKeyboard() {
 export function KeyboardKeeper() {
   return <input id="kb-keeper" className="kb-keeper" aria-hidden tabIndex={-1} autoComplete="off" />;
 }
+
+/** 同じマップを開いている人の色(人ごとに決まる) */
+const PEER_COLORS = ["#F0509A", "#14B89A", "#FF8A3D", "#8B5CF6", "#2BA8E8", "#E9A70E", "#5DB548", "#4F7DFF"];
+export function peerColor(uid: string) {
+  let h = 0;
+  for (let k = 0; k < uid.length; k++) h = (h * 31 + uid.charCodeAt(k)) >>> 0;
+  return PEER_COLORS[h % PEER_COLORS.length];
+}
+
+/** 人の顔(Google の写真。無ければ頭文字) */
+export function Avatar({ name, pic, size, label, color }: { name: string; pic: string; size: number; label?: string; color?: string }) {
+  return (
+    <span
+      className="av"
+      role={label ? "img" : undefined}
+      aria-label={label}
+      title={label}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.42), background: pic ? undefined : color ?? peerColor(name || "?") }}
+    >
+      {pic ? <img src={pic} alt="" referrerPolicy="no-referrer" width={size} height={size} /> : (name || "?").slice(0, 1).toUpperCase()}
+    </span>
+  );
+}

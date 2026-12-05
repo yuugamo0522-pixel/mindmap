@@ -16,6 +16,11 @@
       "migrations_dir": "migrations"
     }
   ],
+  // マップ1枚ごとの部屋(みんなで同時に書く)。無料の枠で使える SQLite 型
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "MapRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MapRoom"] }],
   "ai": { "binding": "AI", "remote": true },
   "vars": {
     // Google の OAuth クライアント ID(公開してよい値。合言葉=シークレットは使わない)

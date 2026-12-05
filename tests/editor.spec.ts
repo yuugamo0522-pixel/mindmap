@@ -327,11 +327,17 @@ test("一覧: マップを削除しても知らせから戻せる", async ({ pag
   expect(errors).toEqual([]);
 });
 
-test("共有リンク: オンで誰でも見るだけ、オフで見られない", async ({ page, browser, errors }) => {
+test("見るだけのリンク: オンで誰でも見るだけ、オフで見られない", async ({ page, browser, errors }) => {
   const id = await openTrip(page, "share");
   await tap(page, page.getByRole("button", { name: "メニュー" }));
-  await tap(page, page.getByRole("menuitemcheckbox", { name: "共有リンク" }));
-  await expect(page.locator(".toast")).toBeVisible();
+  await tap(page, page.getByRole("menuitem", { name: "共有" }));
+  const sheet = page.getByRole("dialog", { name: "共有" });
+  await expect(sheet).toBeVisible();
+  await noOverflow(page);
+  const view = sheet.getByRole("switch", { name: "見るだけ" });
+  await tap(page, view);
+  await expect(view).toHaveAttribute("aria-checked", "true");
+  await expect(sheet.getByRole("button", { name: "見るリンクを送る" })).toBeVisible();
   const token = (await getMap(page, id)).shareToken;
   expect(token).toBeTruthy();
 
@@ -347,7 +353,8 @@ test("共有リンク: オンで誰でも見るだけ、オフで見られない
   await expect(gp.locator(".mm-node.editing")).toHaveCount(0);
   expect((await gp.request.get(`/api/maps/${id}`)).status()).toBe(401);
 
-  await tap(page, page.getByRole("menuitemcheckbox", { name: "共有リンク" }));
+  await tap(page, view);
+  await expect(view).toHaveAttribute("aria-checked", "false");
   await expect.poll(async () => (await getMap(page, id)).shareToken).toBeNull();
   await gp.goto(`/s/${token}`);
   await expect(gp.getByText("このリンクは使えません")).toBeVisible();

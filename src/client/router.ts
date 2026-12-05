@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
 
-export type Route = { name: "home" } | { name: "map"; id: string; fresh: boolean } | { name: "share"; token: string };
+export type Route =
+  | { name: "home" }
+  | { name: "map"; id: string; fresh: boolean }
+  | { name: "share"; token: string }
+  | { name: "join"; token: string };
 
 export function parse(loc: Location = window.location): Route {
   const m = loc.pathname.match(/^\/m\/([a-z0-9]{8,32})\/?$/);
   if (m) return { name: "map", id: m[1], fresh: new URLSearchParams(loc.search).has("new") };
   const s = loc.pathname.match(/^\/s\/([A-Za-z0-9_-]{16,64})\/?$/);
   if (s) return { name: "share", token: s[1] };
+  const j = loc.pathname.match(/^\/j\/([A-Za-z0-9_-]{16,64})\/?$/);
+  if (j) return { name: "join", token: j[1] };
   return { name: "home" };
 }
 

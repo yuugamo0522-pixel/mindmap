@@ -1,120 +1,121 @@
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronLeft, Ellipsis, Link2, Palette, Redo2, Scan, Sparkles, Trash2, Undo2, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronLeft, Ellipsis, Eye, LogOut, Palette, Redo2, Scan, Share, Sparkles, Trash2, Undo2, Users, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Layout, MapDoc } from "../../shared/doc";
-import { ApiError, api, type MapFull } from "../api";
+import { ApiError, api, type MapFull, type Person, type User } from "../api";
 import { MapEngine, PALETTE, type SelInfo } from "../engine/engine";
+import { LiveSync, type LiveStatus, type Peer } from "../live";
 import { go } from "../router";
 import { listCache, mapCache, setListCache } from "../store";
-import { IconButton } from "./common";
+import { Avatar, IconButton, peerColor } from "./common";
 import { AddChildIcon, AddSiblingIcon, LayoutBothIcon, LayoutRightIcon } from "./icons";
 import { toast } from "./toast";
 
-type Sync = "saved" | "saving" | "error";
-
 const spring = { type: "spring" as const, stiffness: 520, damping: 34 };
 
-export function Editor({ id, fresh }: { id: string; fresh: boolean }) {
+const SYNC_LABEL: Record<LiveStatus, string> = { saved: "保存済み", saving: "保存中", offline: "保存できていません" };
+
+/** スマホなら共有の画面(LINE など)を開き、ほかはリンクをコピーする */
+async function sendLink(url: string) {
+  const nav = navigator as Navigator & { share?: (d: ShareData) => Promise<void> };
+  if (nav.share && matchMedia("(pointer: coarse)").matches) {
+    try {
+      await nav.share({ url });
+      return;
+    } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast({ tone: "ok", text: "リンクをコピーしました" });
+  } catch {
+    toast({ tone: "ok", text: url, ms: 6000 });
+  }
+}
+
+export function Editor({ id, fresh, user }: { id: string; fresh: boolean; user: User }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const engRef = useRef<MapEngine | null>(null);
+  const liveRef = useRef<LiveSync | null>(null);
   const [map, setMap] = useState<MapFull | null>(mapCache.get(id) ?? null);
   const [sel, setSel] = useState<SelInfo | null>(null);
   const [editing, setEditing] = useState(false);
   const [hist, setHist] = useState({ canUndo: false, canRedo: false });
-  const [sync, setSync] = useState<Sync>("saved");
+  const [sync, setSync] = useState<LiveStatus>("saved");
   const [palette, setPalette] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [layout, setLayout] = useState<Layout>(map?.doc.layout ?? "both");
   const [shareToken, setShareToken] = useState<string | null>(map?.shareToken ?? null);
+  const [editToken, setEditToken] = useState<string | null>(map?.editToken ?? null);
+  const [members, setMembers] = useState<Person[]>(map?.members ?? []);
+  const [peers, setPeers] = useState<Peer[]>([]);
+  const owner = (map?.role ?? "owner") === "owner";
 
-  const version = useRef(map?.version ?? 0);
-  const pending = useRef<MapDoc | null>(null);
-  const inflight = useRef(false);
-  const timer = useRef(0);
-  const retry = useRef(0);
+  const cacheDoc = (doc: MapDoc) => {
+    const cached = mapCache.get(id);
+    if (cached) mapCache.set(id, { ...cached, doc, title: doc.title });
+  };
 
-  // ---- 読み込む ----
+  const leave = (text?: string) => {
+    mapCache.delete(id);
+    if (listCache) setListCache(listCache.filter((m) => m.id !== id));
+    go("/", true);
+    if (text) toast({ tone: "warn", text });
+  };
+
+  // ---- 読み込む(手元の控えがあれば先に出し、持ち主・共有の様子は毎回取り直す) ----
   useEffect(() => {
-    if (map) return;
     let alive = true;
     api
       .get(id)
-      .then(({ map }) => {
+      .then(({ map: m }) => {
         if (!alive) return;
-        mapCache.set(id, map);
-        version.current = map.version;
-        setLayout(map.doc.layout ?? "both");
-        setShareToken(map.shareToken);
-        setMap(map);
+        setShareToken(m.shareToken);
+        setEditToken(m.editToken);
+        setMembers(m.members);
+        const cached = mapCache.get(id);
+        mapCache.set(id, cached ? { ...m, doc: cached.doc, title: cached.doc.title } : m);
+        setMap((cur) => (cur ? { ...m, doc: cur.doc } : m));
+        if (!cached) setLayout(m.doc.layout ?? "both");
       })
-      .catch(() => {
-        if (alive) go("/", true);
+      .catch((e) => {
+        if (!alive) return;
+        if (e instanceof ApiError && (e.status === 404 || e.status === 401)) leave();
       });
     return () => {
       alive = false;
     };
-  }, [id, map]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
 
-  // ---- 保存(0.6秒まとめて・版がずれたら今の手元を正にして出し直す) ----
-  const flush = useCallback(
-    async (keepalive = false) => {
-      clearTimeout(timer.current);
-      if (inflight.current || !pending.current) return;
-      const doc = pending.current;
-      pending.current = null;
-      inflight.current = true;
-      try {
-        const r = await api.save(id, doc, version.current, keepalive);
-        version.current = r.version;
-        const cached = mapCache.get(id);
-        if (cached) mapCache.set(id, { ...cached, doc, title: doc.title, version: r.version, updatedAt: r.updatedAt });
-        retry.current = 0;
-        inflight.current = false;
-        if (pending.current) void flush();
-        else setSync("saved");
-      } catch (e) {
-        inflight.current = false;
-        if (!pending.current) pending.current = doc;
-        if (e instanceof ApiError && e.status === 409) {
-          const server = (e.data.map as MapFull | undefined)?.version;
-          if (typeof server === "number") version.current = server;
-          void flush();
-          return;
-        }
-        if (e instanceof ApiError && e.status === 404) {
-          go("/", true);
-          return;
-        }
-        setSync("error");
-        retry.current = Math.min(retry.current + 1, 5);
-        timer.current = window.setTimeout(() => void flush(), 1500 * retry.current);
-      }
-    },
-    [id],
-  );
-
-  const queue = useCallback(
-    (doc: MapDoc) => {
-      pending.current = doc;
-      setSync("saving");
-      clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => void flush(), 600);
-    },
-    [flush],
-  );
-
-  // ---- 描く部分を作る ----
+  // ---- 描く部分と、みんなで書く通信を作る ----
   useEffect(() => {
     if (!map || !hostRef.current) return;
+    const live = new LiveSync(id, map.doc, {
+      onRemote: (doc, ops) => {
+        engRef.current?.applyRemote(doc, ops);
+        setLayout(doc.layout ?? "both");
+        cacheDoc(doc);
+      },
+      onStatus: setSync,
+      onPeers: setPeers,
+      onGone: (why) => leave(why === "deleted" ? "このマップは消されました" : "このマップは書けなくなりました"),
+      onTooLarge: () => toast({ tone: "warn", text: "これ以上は入りません" }),
+    });
+    liveRef.current = live;
     const eng = new MapEngine(hostRef.current, map.doc, {
       onChange: (doc) => {
         setLayout(doc.layout ?? "both");
-        queue(doc);
+        cacheDoc(doc);
+        liveRef.current?.update(doc);
       },
       onSelect: (s) => {
         setSel(s);
         if (!s) setPalette(false);
+        liveRef.current?.select(s?.id ?? null);
       },
       onEditing: setEditing,
       onHistory: setHist,
@@ -127,6 +128,8 @@ export function Editor({ id, fresh }: { id: string; fresh: boolean }) {
       history.replaceState(null, "", `/m/${id}`);
     }
     return () => {
+      live.close();
+      liveRef.current = null;
       eng.destroy();
       engRef.current = null;
     };
@@ -134,47 +137,44 @@ export function Editor({ id, fresh }: { id: string; fresh: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map?.id]);
 
-  // ---- 閉じる時・隠れる時は、すぐ保存 ----
+  // ---- 隠れる時は、書きかけを確定して送る ----
   useEffect(() => {
     const onHide = () => {
-      if (document.visibilityState === "hidden") {
-        engRef.current?.finishEdit(false);
-        void flush(true);
-      } else if (!pending.current && !inflight.current) {
-        // 戻ってきた時、ほかの端末で変わっていれば取り込む
-        api
-          .get(id)
-          .then(({ map: m }) => {
-            if (m.version > version.current && !pending.current && !inflight.current && !engRef.current?.isEditing()) {
-              version.current = m.version;
-              mapCache.set(id, m);
-              engRef.current?.load(m.doc);
-            }
-          })
-          .catch(() => {});
-      }
+      if (document.visibilityState === "hidden") engRef.current?.finishEdit(false);
     };
     const onUnload = (e: BeforeUnloadEvent) => {
-      if (pending.current || inflight.current) {
-        void flush(true);
-        e.preventDefault();
-      }
+      engRef.current?.finishEdit(false);
+      if (sync !== "saved") e.preventDefault();
     };
-    document.addEventListener("visibilitychange", onHide);
+    document.addEventListener("visibilitychange", onHide, { capture: true });
     window.addEventListener("beforeunload", onUnload);
     return () => {
-      document.removeEventListener("visibilitychange", onHide);
+      document.removeEventListener("visibilitychange", onHide, { capture: true });
       window.removeEventListener("beforeunload", onUnload);
     };
-  }, [flush, id]);
+  }, [sync]);
 
   useEffect(() => {
-    engRef.current?.setKeyboard(!menu);
-  }, [menu]);
+    engRef.current?.setKeyboard(!menu && !sheet);
+  }, [menu, sheet]);
+
+  // 同じマップを開いている他の人(自分の別の端末は出さない)
+  const others = useMemo(() => {
+    const seen = new Set<string>();
+    return peers.filter((p) => p.uid !== user.id && !seen.has(p.uid) && (seen.add(p.uid), true));
+  }, [peers, user.id]);
+
+  useEffect(() => {
+    engRef.current?.setPeers(
+      peers
+        .filter((p) => p.uid !== user.id && p.sel)
+        .map((p) => ({ sel: p.sel!, color: peerColor(p.uid), label: (p.name || "?").slice(0, 1).toUpperCase(), name: p.name })),
+    );
+  }, [peers, user.id]);
 
   const back = async () => {
     engRef.current?.finishEdit(false);
-    if (pending.current) await flush();
+    await liveRef.current?.settle(3000);
     const cur = engRef.current?.getDoc();
     if (cur && listCache) {
       setListCache(listCache.map((m) => (m.id === id ? { ...m, title: cur.title } : m)));
@@ -204,22 +204,36 @@ export function Editor({ id, fresh }: { id: string; fresh: boolean }) {
     }
   };
 
-  const toggleShare = async () => {
+  const openSheet = () => {
+    setMenu(false);
+    setSheet(true);
+    // 入った人を取り直す
+    api
+      .get(id)
+      .then(({ map: m }) => {
+        setMembers(m.members);
+        setEditToken(m.editToken);
+        setShareToken(m.shareToken);
+      })
+      .catch(() => {});
+  };
+
+  const toggleView = async () => {
     try {
-      const on = !shareToken;
-      const { shareToken: t } = await api.share(id, on);
+      const { shareToken: t } = await api.share(id, !shareToken);
       setShareToken(t);
-      const cached = mapCache.get(id);
-      if (cached) mapCache.set(id, { ...cached, shareToken: t });
-      if (t) {
-        const url = `${location.origin}/s/${t}`;
-        try {
-          await navigator.clipboard.writeText(url);
-          toast({ tone: "ok", text: "リンクをコピーしました" });
-        } catch {
-          toast({ tone: "ok", text: url, ms: 6000 });
-        }
-      }
+      if (t) await sendLink(`${location.origin}/s/${t}`);
+    } catch {
+      toast({ tone: "warn", text: "できませんでした" });
+    }
+  };
+
+  const toggleEdit = async () => {
+    try {
+      const { editToken: t } = await api.editShare(id, !editToken);
+      setEditToken(t);
+      if (!t) setMembers([]);
+      if (t) await sendLink(`${location.origin}/j/${t}`);
     } catch {
       toast({ tone: "warn", text: "できませんでした" });
     }
@@ -228,8 +242,8 @@ export function Editor({ id, fresh }: { id: string; fresh: boolean }) {
   const deleteMap = async () => {
     setMenu(false);
     try {
+      liveRef.current?.close();
       await api.remove(id);
-      pending.current = null;
       mapCache.delete(id);
       if (listCache) setListCache(listCache.filter((m) => m.id !== id));
       go("/");
@@ -250,7 +264,21 @@ export function Editor({ id, fresh }: { id: string; fresh: boolean }) {
     }
   };
 
+  const leaveMap = async () => {
+    setMenu(false);
+    try {
+      engRef.current?.finishEdit(false);
+      await liveRef.current?.settle(2000);
+      liveRef.current?.close();
+      await api.remove(id);
+      leave();
+    } catch {
+      toast({ tone: "warn", text: "できませんでした" });
+    }
+  };
+
   const tools = sel && !editing;
+  const shown = others.slice(0, 3);
 
   return (
     <motion.main
@@ -267,70 +295,174 @@ export function Editor({ id, fresh }: { id: string; fresh: boolean }) {
           <IconButton label="戻る" className="glass" onClick={back}>
             <ChevronLeft size={24} aria-hidden />
           </IconButton>
-          <span className={`sync ${sync}`} role="img" aria-label={sync === "saved" ? "保存済み" : sync === "saving" ? "保存中" : "保存できていません"} />
+          <span className={`sync ${sync === "offline" ? "error" : sync}`} role="img" aria-label={SYNC_LABEL[sync]} />
         </div>
-        <div className="tb-right glass pillbar">
-          <IconButton label="元に戻す" disabled={!hist.canUndo} onClick={() => engRef.current?.undo()}>
-            <Undo2 size={20} aria-hidden />
-          </IconButton>
-          <IconButton label="やり直す" disabled={!hist.canRedo} onClick={() => engRef.current?.redo()}>
-            <Redo2 size={20} aria-hidden />
-          </IconButton>
-          <div className="menu-anchor">
-            <IconButton label="メニュー" active={menu} onClick={() => setMenu((v) => !v)} aria-expanded={menu}>
-              <Ellipsis size={20} aria-hidden />
-            </IconButton>
-            <AnimatePresence>
-              {menu && (
-                <>
-                  <motion.div className="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ pointerEvents: "none", opacity: 0 }} onClick={() => setMenu(false)} />
-                  <motion.div
-                    className="pop glass"
-                    role="menu"
-                    initial={{ opacity: 0, scale: 0.85, y: -8 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ pointerEvents: "none", opacity: 0, scale: 0.9, y: -6, transition: { duration: 0.14 } }}
-                    transition={spring}
-                    style={{ transformOrigin: "top right" }}
-                  >
-                    <div className="seg" role="group" aria-label="並べ方">
-                      <button
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={layout === "both"}
-                        aria-label="左右に広げる"
-                        className={layout === "both" ? "on" : ""}
-                        onClick={() => engRef.current?.setLayout("both")}
-                      >
-                        <LayoutBothIcon size={24} />
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={layout === "right"}
-                        aria-label="右に広げる"
-                        className={layout === "right" ? "on" : ""}
-                        onClick={() => engRef.current?.setLayout("right")}
-                      >
-                        <LayoutRightIcon size={24} />
-                      </button>
-                    </div>
-                    <button type="button" role="menuitemcheckbox" aria-checked={!!shareToken} className="row" onClick={toggleShare}>
-                      <Link2 size={18} aria-hidden />
-                      <span>共有リンク</span>
-                      <i className={`switch${shareToken ? " on" : ""}`} aria-hidden />
-                    </button>
-                    <button type="button" role="menuitem" className="row danger" onClick={deleteMap}>
-                      <Trash2 size={18} aria-hidden />
-                      <span>マップを削除</span>
-                    </button>
-                  </motion.div>
-                </>
+        <div className="tb-right">
+          <div className="peers" role="group" aria-label="いま開いている人">
+            <AnimatePresence initial={false}>
+              {shown.map((p, k) => (
+                <motion.span
+                  key={p.uid}
+                  className="peer-av"
+                  style={{ zIndex: 10 - k, ["--pc" as string]: peerColor(p.uid) }}
+                  initial={{ scale: 0, opacity: 0, x: 12 }}
+                  animate={{ scale: 1, opacity: 1, x: 0 }}
+                  exit={{ pointerEvents: "none", scale: 0, opacity: 0 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 22 }}
+                  layout
+                >
+                  <Avatar name={p.name} pic={p.pic} size={30} label={p.name || "だれか"} color={peerColor(p.uid)} />
+                </motion.span>
+              ))}
+              {others.length > 3 && (
+                <motion.span key="more" className="peer-more" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ pointerEvents: "none", scale: 0 }}>
+                  +{others.length - 3}
+                </motion.span>
               )}
             </AnimatePresence>
           </div>
+          <div className="glass pillbar">
+            <IconButton label="元に戻す" disabled={!hist.canUndo} onClick={() => engRef.current?.undo()}>
+              <Undo2 size={20} aria-hidden />
+            </IconButton>
+            <IconButton label="やり直す" disabled={!hist.canRedo} onClick={() => engRef.current?.redo()}>
+              <Redo2 size={20} aria-hidden />
+            </IconButton>
+            <div className="menu-anchor">
+              <IconButton label="メニュー" active={menu} onClick={() => setMenu((v) => !v)} aria-expanded={menu}>
+                <Ellipsis size={20} aria-hidden />
+              </IconButton>
+              <AnimatePresence>
+                {menu && (
+                  <>
+                    <motion.div className="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ pointerEvents: "none", opacity: 0 }} onClick={() => setMenu(false)} />
+                    <motion.div
+                      className="pop glass"
+                      role="menu"
+                      initial={{ opacity: 0, scale: 0.85, y: -8 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ pointerEvents: "none", opacity: 0, scale: 0.9, y: -6, transition: { duration: 0.14 } }}
+                      transition={spring}
+                      style={{ transformOrigin: "top right" }}
+                    >
+                      <div className="seg" role="group" aria-label="並べ方">
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={layout === "both"}
+                          aria-label="左右に広げる"
+                          className={layout === "both" ? "on" : ""}
+                          onClick={() => engRef.current?.setLayout("both")}
+                        >
+                          <LayoutBothIcon size={24} />
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={layout === "right"}
+                          aria-label="右に広げる"
+                          className={layout === "right" ? "on" : ""}
+                          onClick={() => engRef.current?.setLayout("right")}
+                        >
+                          <LayoutRightIcon size={24} />
+                        </button>
+                      </div>
+                      {owner ? (
+                        <>
+                          <button type="button" role="menuitem" className="row" onClick={openSheet}>
+                            <Users size={18} aria-hidden />
+                            <span>共有</span>
+                            {(editToken || shareToken) && <i className="dot-on" aria-hidden />}
+                          </button>
+                          <button type="button" role="menuitem" className="row danger" onClick={deleteMap}>
+                            <Trash2 size={18} aria-hidden />
+                            <span>マップを削除</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" role="menuitem" className="row danger" onClick={leaveMap}>
+                          <LogOut size={18} aria-hidden />
+                          <span>抜ける</span>
+                        </button>
+                      )}
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
         </div>
       </header>
+
+      <AnimatePresence>
+        {sheet && (
+          <>
+            <motion.div className="scrim dim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ pointerEvents: "none", opacity: 0 }} onClick={() => setSheet(false)} />
+            <motion.div
+              className="sheet glass"
+              role="dialog"
+              aria-label="共有"
+              initial={{ y: "110%" }}
+              animate={{ y: 0 }}
+              exit={{ pointerEvents: "none", y: "110%", transition: { duration: 0.22 } }}
+              transition={{ type: "spring", stiffness: 380, damping: 34 }}
+              drag="y"
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={{ top: 0, bottom: 0.6 }}
+              onDragEnd={(_, info) => {
+                if (info.offset.y > 80 || info.velocity.y > 500) setSheet(false);
+              }}
+            >
+              <span className="grip" aria-hidden />
+              <div className="people" role="group" aria-label="書ける人">
+                <AnimatePresence initial={true}>
+                  {[map?.owner ?? { id: user.id, name: user.name, picture: user.picture }, ...members].map((p, k) => (
+                    <motion.span
+                      key={p.id}
+                      className="person"
+                      initial={{ scale: 0, opacity: 0, y: 10 }}
+                      animate={{ scale: 1, opacity: 1, y: 0 }}
+                      exit={{ pointerEvents: "none", scale: 0, opacity: 0 }}
+                      transition={{ type: "spring", stiffness: 420, damping: 22, delay: Math.min(k, 8) * 0.04 }}
+                    >
+                      <Avatar name={p.name} pic={p.picture} size={40} label={p.name || "だれか"} color={peerColor(p.id)} />
+                      {others.some((o) => o.uid === p.id) && <i className="here" aria-hidden />}
+                    </motion.span>
+                  ))}
+                </AnimatePresence>
+              </div>
+              <div className="share-row">
+                <Users size={20} aria-hidden />
+                <span>一緒に書く</span>
+                <AnimatePresence>
+                  {editToken && (
+                    <motion.span initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ pointerEvents: "none", scale: 0, opacity: 0 }} transition={spring}>
+                      <IconButton label="書けるリンクを送る" onClick={() => sendLink(`${location.origin}/j/${editToken}`)}>
+                        <Share size={19} aria-hidden />
+                      </IconButton>
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+                <button type="button" role="switch" aria-checked={!!editToken} aria-label="一緒に書く" className={`switch${editToken ? " on" : ""}`} onClick={toggleEdit} />
+              </div>
+              <div className="share-row">
+                <Eye size={20} aria-hidden />
+                <span>見るだけ</span>
+                <AnimatePresence>
+                  {shareToken && (
+                    <motion.span initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ pointerEvents: "none", scale: 0, opacity: 0 }} transition={spring}>
+                      <IconButton label="見るリンクを送る" onClick={() => sendLink(`${location.origin}/s/${shareToken}`)}>
+                        <Share size={19} aria-hidden />
+                      </IconButton>
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+                <button type="button" role="switch" aria-checked={!!shareToken} aria-label="見るだけ" className={`switch${shareToken ? " on" : ""}`} onClick={toggleView} />
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {!tools && !editing && map && (

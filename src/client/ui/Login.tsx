@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import { GoogleG, Mark } from "./icons";
 
-export function Login({ shake }: { shake: number }) {
+export function Login({ shake, back }: { shake: number; back?: string }) {
   return (
     <motion.main
       className="login"
@@ -22,7 +22,7 @@ export function Login({ shake }: { shake: number }) {
       </motion.div>
       <motion.a
         key={shake}
-        href="/api/auth/login"
+        href={back ? `/api/auth/login?r=${encodeURIComponent(back)}` : "/api/auth/login"}
         className="google glass refract"
         aria-label="Googleでログイン"
         initial={{ opacity: 0, y: 18 }}

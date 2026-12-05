@@ -38,7 +38,10 @@ export async function getMap(page: Page, id: string) {
     id: string;
     title: string;
     version: number;
+    role: "owner" | "edit";
     shareToken: string | null;
+    editToken: string | null;
+    members: { id: string; name: string }[];
     doc: { title: string; nodes: SampleNode[]; layout?: string; collapsed?: string[] };
   };
 }
@@ -47,15 +50,20 @@ export const node = (page: Page, text: string) =>
   page.locator(".mm-node:not(.leaving)").filter({ has: page.locator(".mm-tx", { hasText: new RegExp(`^${text}$`) }) });
 
 /** 出てくる途中・動いている途中に押さないよう、位置が2回続けて同じになるまで待つ */
-async function stableBox(page: Page, target: Locator) {
+/** 動きが止まり、まん中が画面の中にある所まで待つ(下から上がってくるシートなどを、出切る前に押さない) */
+async function stableBox(page: Page, target: Locator, onScreen = true) {
+  const vp = onScreen ? page.viewportSize() : null;
+  const inside = (b: { x: number; y: number; width: number; height: number }) =>
+    !vp || (b.x + b.width / 2 >= 0 && b.x + b.width / 2 <= vp.width && b.y + b.height / 2 >= 0 && b.y + b.height / 2 <= vp.height);
   let box = await target.boundingBox();
-  for (let i = 0; i < 40; i++) {
+  let same = 0;
+  for (let i = 0; i < 60; i++) {
     await page.waitForTimeout(50);
     const next = await target.boundingBox();
-    if (box && next && Math.abs(box.x - next.x) < 0.5 && Math.abs(box.y - next.y) < 0.5 && Math.abs(box.width - next.width) < 0.5) {
-      return next;
-    }
+    if (box && next && Math.abs(box.x - next.x) < 0.5 && Math.abs(box.y - next.y) < 0.5 && Math.abs(box.width - next.width) < 0.5) same++;
+    else same = 0;
     box = next;
+    if (box && same >= 2 && inside(box)) return box;
   }
   return box;
 }
@@ -66,7 +74,7 @@ async function stableBox(page: Page, target: Locator) {
  */
 export async function bringIntoView(page: Page, target: Locator) {
   const vp = await page.locator(".mm-viewport").boundingBox();
-  const b = await stableBox(page, target);
+  const b = await stableBox(page, target, false);
   if (!vp || !b) throw new Error("no box");
   const left = vp.x + 16;
   const right = vp.x + vp.width - 16;
@@ -198,10 +206,33 @@ export async function waitSaved(page: Page) {
 }
 
 /** 画面のエラーを集めて、最後に0件か確かめる */
+/** 共有のシートを閉じる(シートの外の上の方を押す) */
+export async function closeSheet(page: Page) {
+  if (await isTouch(page)) await page.touchscreen.tap(30, 70);
+  else await page.mouse.click(30, 70);
+  await expect(page.getByRole("dialog", { name: "共有" })).toHaveCount(0);
+}
+
 export const test = base.extend<{ errors: string[] }>({
+  page: async ({ page }, use) => {
+    // スマホの「共有」画面(navigator.share)は、試しでは開かずに、送ろうとしたリンクを控える
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: async (d: { url?: string }) => {
+          (window as unknown as { __shared: string[] }).__shared = [...((window as unknown as { __shared?: string[] }).__shared ?? []), d.url ?? ""];
+        },
+      });
+    });
+    await use(page);
+  },
   errors: async ({ page }, use) => {
     const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+    page.on("pageerror", (e) => {
+      // Playwright 自身が押す前に「押す先」を調べる処理(expectHitTarget)が WebKit で出すエラーは、アプリの物ではない
+      if (/expectHitTarget/.test(e.stack ?? "")) return;
+      errors.push(`pageerror: ${e.message}`);
+    });
     page.on("console", (m) => {
       if (m.type() !== "error") return;
       const t = m.text();

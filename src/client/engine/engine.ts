@@ -1,4 +1,5 @@
 import { COLOR_COUNT, newId, type Layout, type MapDoc, type MapNode } from "../../shared/doc";
+import { applyOps, type Op } from "../../shared/ops";
 
 /**
  * マップを描いて動かす部分(画面の外側は React、ここは素の DOM で速く動かす)。
@@ -36,6 +37,8 @@ interface N {
   el?: HTMLDivElement;
   tx?: HTMLSpanElement;
   fold?: HTMLButtonElement;
+  /** 他の人が選んでいる印 */
+  peer?: HTMLSpanElement;
   edge?: SVGPathElement;
   w: number;
   h: number;
@@ -66,6 +69,14 @@ export interface SelInfo {
   collapsed: boolean;
   color: number;
   text: string;
+}
+
+/** 同じマップを開いている他の人(選んでいる箱に、その人の色の輪を付ける) */
+export interface PeerMark {
+  sel: string;
+  color: string;
+  label: string;
+  name: string;
 }
 
 export interface EngineOpts {
@@ -144,6 +155,7 @@ export class MapEngine {
   private gesture: { sc: number } | null = null;
   private keysOn = true;
   private disposers: (() => void)[] = [];
+  private peers = new Map<string, PeerMark[]>();
 
   constructor(host: HTMLElement, doc: MapDoc, opts: EngineOpts = {}) {
     this.opts = opts;
@@ -268,15 +280,15 @@ export class MapEngine {
     this.changed();
   }
 
-  private changed() {
+  private changed(quiet = false) {
     this.fixTree();
     this.render();
-    this.opts.onChange?.(this.getDoc());
+    if (!quiet) this.opts.onChange?.(this.getDoc());
     this.emitHistory();
     this.emitSelect();
   }
 
-  private restore(str: string) {
+  private restore(str: string, remote?: { collapsed: string[] }) {
     const d = JSON.parse(str) as { title: string; nodes: MapNode[]; layout: Layout };
     const keepCollapsed = this.collapsed;
     const oldPos = new Map<string, N>();
@@ -287,6 +299,7 @@ export class MapEngine {
       prev.edge = undefined;
       prev.tx = undefined;
       prev.fold = undefined;
+      prev.peer = undefined;
     };
     const root: N = { ...this.root, t: d.title, kids: [] };
     handOver(this.root);
@@ -307,9 +320,56 @@ export class MapEngine {
     this.byId = next;
     this.root = root;
     this.layout = d.layout === "right" ? "right" : "both";
-    this.collapsed = new Set([...keepCollapsed].filter((id) => next.has(id)));
+    this.collapsed = new Set([...(remote ? remote.collapsed : keepCollapsed)].filter((id) => next.has(id)));
     if (this.sel && !next.has(this.sel)) this.sel = null;
-    this.changed();
+    this.changed(!!remote);
+  }
+
+  /**
+   * 他の人の書き換えを取り込む(変わった所だけが、ばねで動く)。
+   * 「元に戻す」の控えにも同じ変更を当てるので、自分の「元に戻す」で他の人の書き換えは消えない。
+   */
+  applyRemote(doc: MapDoc, remoteOps: Op[]) {
+    if (remoteOps.length) {
+      const tf = (str: string) => {
+        const d = JSON.parse(str) as { title: string; nodes: MapNode[]; layout: Layout };
+        const n = applyOps({ v: 1, title: d.title, nodes: d.nodes, layout: d.layout, collapsed: [] }, remoteOps);
+        return JSON.stringify({ title: n.title, nodes: n.nodes, layout: n.layout });
+      };
+      this.undoStack = this.undoStack.map(tf);
+      this.redoStack = this.redoStack.map(tf);
+    }
+    // 書いている途中の箱が消されたら、書くのをやめる(履歴には触らない)
+    const ed = this.editing;
+    if (ed && ed.id !== "root" && !doc.nodes.some((n) => n.i === ed.id)) {
+      this.editing = null;
+      ed.span.removeEventListener("keydown", this.onEditKey);
+      ed.span.removeEventListener("blur", this.onEditBlur);
+      ed.span.removeEventListener("input", this.onEditInput);
+      ed.span.removeAttribute("contenteditable");
+      ed.span.removeAttribute("role");
+      ed.span.removeAttribute("aria-label");
+      if (document.activeElement === ed.span) ed.span.blur();
+      this.opts.onEditing?.(false);
+    }
+    this.restore(JSON.stringify({ title: doc.title, nodes: doc.nodes, layout: doc.layout }), { collapsed: doc.collapsed ?? [] });
+  }
+
+  /** 他の人が選んでいる箱 */
+  setPeers(marks: PeerMark[]) {
+    const next = new Map<string, PeerMark[]>();
+    for (const m of marks) {
+      if (!this.byId.has(m.sel)) continue;
+      const list = next.get(m.sel) ?? [];
+      list.push(m);
+      next.set(m.sel, list);
+    }
+    const touched = new Set([...this.peers.keys(), ...next.keys()]);
+    this.peers = next;
+    for (const id of touched) {
+      const n = this.byId.get(id);
+      if (n?.el) this.paintEl(n);
+    }
   }
 
   undo() {
@@ -602,7 +662,26 @@ export class MapEngine {
     if (this.loadingId === n.i) cls.push("loading");
     if (this.editing?.id === n.i) cls.push("editing");
     if (!n.t && !(this.editing?.id === n.i)) cls.push("empty");
+    const pr = this.peers.get(n.i);
+    if (pr) cls.push("peer");
     el.className = cls.join(" ");
+    if (pr) {
+      el.style.setProperty("--pc", pr[0].color);
+      if (!n.peer) {
+        const b = document.createElement("span");
+        b.className = "mm-peer";
+        b.setAttribute("aria-hidden", "true");
+        el.append(b);
+        n.peer = b;
+      }
+      n.peer.textContent = pr[0].label;
+      n.peer.style.background = pr[0].color;
+      el.setAttribute("data-peer", pr.map((p) => p.name).join("・"));
+    } else if (n.peer) {
+      n.peer.remove();
+      n.peer = undefined;
+      el.removeAttribute("data-peer");
+    }
     el.style.setProperty("--c", n.root ? "#6B7280" : PALETTE[n.color % PALETTE.length]);
     if (this.editing?.id !== n.i && n.tx!.textContent !== n.t) n.tx!.textContent = n.t;
     // たたむ丸(子がある時だけ)
@@ -637,6 +716,7 @@ export class MapEngine {
     n.edge = undefined;
     n.tx = undefined;
     n.fold = undefined;
+    n.peer = undefined;
     el.classList.add("leaving");
     el.style.pointerEvents = "none";
     const v = n.v ?? { x: n.x, y: n.y, s: 1, o: 1, vx: 0, vy: 0, vs: 0, vo: 0, delay: 0 };
