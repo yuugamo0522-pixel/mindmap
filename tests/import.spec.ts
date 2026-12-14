@@ -74,6 +74,14 @@ test("取り込む: MindMeister・XMind・FreeMind・OPML・Markdown・zip を�
   const mm = docs.get("MindMeister の地図")!;
   expect(pathOf(mm, "太字&記号")).toEqual(["枝1", "太字&記号"]);
   expect(mm.collapsed).toEqual([mm.nodes.find((n) => n.t === "枝2")!.i]);
+  // 画面の位置(pos)どおり: 上から順に並び、左にあった枝は左。箱の中の改行もそのまま
+  expect(mm.nodes.filter((n) => n.p === "root").map((n) => [n.t, n.c, n.s])).toEqual([
+    ["枝2", 0, "r"],
+    ["左の枝\n2行目", 1, "l"],
+    ["枝1", 2, "r"],
+  ]);
+  const left = mm.nodes.find((n) => n.t === "左の枝\n2行目")!;
+  expect(mm.nodes.filter((n) => n.p === left.i).map((n) => n.t)).toEqual(["上", "下"]);
   // XMind
   expect(pathOf(docs.get("XMindの考え")!, "時間")).toEqual(["気になること", "時間"]);
   // zip の中の .mind と .mm(画像と __MACOSX は飛ばす)
@@ -84,6 +92,18 @@ test("取り込む: MindMeister・XMind・FreeMind・OPML・Markdown・zip を�
   await tap(page, page.getByRole("button", { name: "旅行", exact: true }));
   await expect(node(page, "清水寺")).toBeVisible();
   await expect(node(page, "交通費")).toBeVisible();
+
+  // 改行の入った箱は、2行のまま見える
+  await page.goto(`/m/${mm.id}`);
+  const two = page.locator(".mm-node:not(.leaving) .mm-tx", { hasText: "左の枝" }).first();
+  await expect(two).toBeAttached();
+  await expect(two).toHaveText("左の枝\n2行目", { useInnerText: true });
+  // 地図は縮めて見せることがあるので、縮める前の高さ(offsetHeight)で、1行の箱「枝1」と比べる
+  const one = node(page, "枝1").first();
+  const lh = await two.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) || 19);
+  const h2 = await two.evaluate((el) => (el.closest(".mm-node") as HTMLElement).offsetHeight);
+  const h1 = await one.evaluate((el) => (el as HTMLElement).offsetHeight);
+  expect(h2).toBeGreaterThanOrEqual(h1 + lh * 0.8);
   expect(errors).toEqual([]);
 });
 

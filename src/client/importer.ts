@@ -12,6 +12,8 @@ interface Tree {
   k: Tree[];
   /** 元のアプリでたたんでいた */
   x?: boolean;
+  /** 元のアプリで、まん中の左右どちらに出ていたか(分かる時だけ) */
+  side?: "l" | "r";
 }
 
 export interface Imported {
@@ -117,10 +119,10 @@ export function toDoc(tree: Tree, fallbackTitle: string): { doc: MapDoc; cut: bo
         return;
       }
       const c = list[k];
-      const node: MapNode = { i: id(), p: parent, t: clip(c.t) };
+      const node: MapNode = { i: id(), p: parent, t: clipText(c.t) };
       if (d1) {
         node.c = k % COLOR_COUNT;
-        node.s = k < half ? "r" : "l";
+        node.s = c.side ?? (k < half ? "r" : "l");
       }
       nodes.push(node);
       if (c.x && c.k.length) collapsed.push(node.i);
@@ -128,11 +130,17 @@ export function toDoc(tree: Tree, fallbackTitle: string): { doc: MapDoc; cut: bo
     }
   };
   walk(top, "root", true);
-  return { doc: { v: 1, title: clip(tree.t) || clip(fallbackTitle), nodes, layout: "both", collapsed }, cut };
+  return { doc: { v: 1, title: clipLine(tree.t) || clipLine(fallbackTitle), nodes, layout: "both", collapsed }, cut };
 }
 
-function clip(s: string) {
+/** 題名: 1行にまとめる */
+function clipLine(s: string) {
   return s.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
+}
+
+/** 箱の文字: 改行は残す(続く空行は1つまで) */
+function clipText(s: string) {
+  return s.replace(/\n{3,}/g, "\n\n").trim().slice(0, MAX_TEXT);
 }
 
 // ---- 形ごとの読み方 ----
@@ -202,8 +210,23 @@ function kidsOf(o: Record<string, unknown>): Record<string, unknown>[] {
 
 function jsonNode(o: Record<string, unknown>, depth: number): Tree {
   const closed = o.closed === true || o.collapsed === true || o.folded === true || o.branch === "folded";
-  const kids = depth > 200 ? [] : kidsOf(o).map((c) => jsonNode(c, depth + 1));
+  const raw = depth > 200 ? [] : kidsOf(o);
+  let kids = raw.map((c) => jsonNode(c, depth + 1));
+  // MindMeister: 箱ごとに画面の位置 pos [x, y] がある → 見た目の上から順に並べ、まん中の直下は左右も合わせる
+  const pos = raw.map((c) => posOf(c));
+  if (kids.length > 1 && pos.every((p) => p)) {
+    kids = kids.map((k, n) => ({ k, p: pos[n]! })).sort((a, b) => a.p[1] - b.p[1]).map((e) => e.k);
+  }
+  if (depth === 0 && pos.every((p) => p)) {
+    const order = raw.map((c, n) => ({ c, p: pos[n]! })).sort((a, b) => a.p[1] - b.p[1]);
+    order.forEach((e, n) => (kids[n].side = e.p[0] < 0 ? "l" : "r"));
+  }
   return { t: nodeText(o) ?? "", k: kids, x: closed || undefined };
+}
+
+function posOf(o: Record<string, unknown>): [number, number] | null {
+  const p = o.pos;
+  return Array.isArray(p) && typeof p[0] === "number" && typeof p[1] === "number" ? [p[0], p[1]] : null;
 }
 
 function xmindTrees(j: unknown): Tree[] {
@@ -319,11 +342,11 @@ function indentOf(l: string) {
   return n;
 }
 
-/** HTML の印や Markdown の飾りを外した、ただの文字 */
+/** HTML の印や Markdown の飾りを外した、ただの文字(改行は残す) */
 function plain(s: string): string {
-  let t = s;
+  let t = s.replace(/\r\n?/g, "\n");
   if (/<[a-z/!]/i.test(t)) {
-    t = t.replace(/<br\s*\/?>/gi, " ").replace(/<\/(p|div|li)>/gi, " ");
+    t = t.replace(/\n/g, " ").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li)>/gi, "\n");
     t = new DOMParser().parseFromString(t, "text/html").body.textContent ?? "";
   } else if (/&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t)) {
     t = new DOMParser().parseFromString(t, "text/html").body.textContent ?? "";
@@ -335,7 +358,11 @@ function plain(s: string): string {
     .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1$2")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/~~(.+?)~~/g, "$1");
-  return t.replace(/\s+/g, " ").trim();
+  return t
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .join("\n")
+    .replace(/^\n+|\n+$/g, "");
 }
 
 // ---- 小さな道具 ----
@@ -380,19 +407,47 @@ export async function unzip(b: Uint8Array): Promise<Entry[]> {
     }
   }
   if (eocd < 0) throw new Error("not a zip");
-  const count = v.getUint16(eocd + 10, true);
+  const MAX32 = 0xffffffff;
+  const u64 = (at: number) => v.getUint32(at, true) + v.getUint32(at + 4, true) * 2 ** 32;
+  let count = v.getUint16(eocd + 10, true);
   let p = v.getUint32(eocd + 16, true);
+  // ZIP64(MindMeister の .mind はこの書き方): 数と場所は別の記録にある
+  if ((count === 0xffff || p === MAX32) && eocd >= 20 && v.getUint32(eocd - 20, true) === 0x07064b50) {
+    const rec = u64(eocd - 20 + 8);
+    if (rec + 56 <= b.length && v.getUint32(rec, true) === 0x06064b50) {
+      count = u64(rec + 32);
+      p = u64(rec + 48);
+    }
+  }
   const out: Entry[] = [];
   const dec = new TextDecoder("utf-8");
   for (let k = 0; k < count; k++) {
-    if (v.getUint32(p, true) !== 0x02014b50) break;
+    if (p + 46 > b.length || v.getUint32(p, true) !== 0x02014b50) break;
     const method = v.getUint16(p + 10, true);
-    const csize = v.getUint32(p + 20, true);
+    let csize = v.getUint32(p + 20, true);
+    const usize = v.getUint32(p + 24, true);
     const nlen = v.getUint16(p + 28, true);
     const elen = v.getUint16(p + 30, true);
     const clen = v.getUint16(p + 32, true);
-    const local = v.getUint32(p + 42, true);
+    let local = v.getUint32(p + 42, true);
     const name = dec.decode(b.subarray(p + 46, p + 46 + nlen));
+    // ZIP64 の追加欄(id 1): 足りない数だけ、元の大きさ・しまった大きさ・場所の順に入る
+    if (csize === MAX32 || usize === MAX32 || local === MAX32) {
+      let q = p + 46 + nlen;
+      const end = q + elen;
+      while (q + 4 <= end) {
+        const id = v.getUint16(q, true);
+        const size = v.getUint16(q + 2, true);
+        if (id === 1) {
+          let f = q + 4;
+          if (usize === MAX32) f += 8;
+          if (csize === MAX32) (csize = u64(f)), (f += 8);
+          if (local === MAX32) local = u64(f);
+          break;
+        }
+        q += 4 + size;
+      }
+    }
     p += 46 + nlen + elen + clen;
     if (name.endsWith("/")) continue;
     const ln = v.getUint16(local + 26, true);
