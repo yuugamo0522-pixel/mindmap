@@ -6,6 +6,7 @@ test-results/
 playwright-report/
 *.log
 .DS_Store
-.claude/
+.claude/*
+!.claude/settings.json
 *.tsbuildinfo
 wrangler.company.jsonc
